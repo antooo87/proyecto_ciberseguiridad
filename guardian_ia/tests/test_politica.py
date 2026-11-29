@@ -77,3 +77,20 @@ def test_terminal_crear_ver_e_informe(tmp_path, capsys):
     salida = tmp_path / "informe.md"
     assert main(["politica", "informe", "--archivo", str(ruta), "--salida", str(salida)]) == 0
     assert "Nadie ha intentado usar un chatbot no permitido" in salida.read_text(encoding="utf-8")
+
+
+def test_paquete_para_la_tienda_sin_archivos_de_prueba():
+    import importlib.util
+    import zipfile
+    from pathlib import Path
+    ruta = Path(__file__).resolve().parents[1] / "extension" / "tienda" / "empaquetar.py"
+    spec = importlib.util.spec_from_file_location("empaquetar", ruta)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    zip_ = modulo.empaquetar()
+    try:
+        nombres = zipfile.ZipFile(zip_).namelist()
+    finally:
+        zip_.unlink()
+    assert "manifest.json" in nombres and "contenido.js" in nombres
+    assert not any(n.startswith(("pruebas/", "tienda/")) or n.startswith("prueba.") for n in nombres)

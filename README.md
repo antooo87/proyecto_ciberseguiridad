@@ -1,6 +1,6 @@
 # Proyecto de Ciberseguridad · Guardián IA
 
-**Alumno:** Antonio De Mateo Bodegas · **Asignatura:** Proyectos de Ciberseguridad - Ciberejercicios · **Versión del software:** 0.5.0
+**Alumno:** Antonio De Mateo Bodegas · **Asignatura:** Proyectos de Ciberseguridad - Ciberejercicios · **Versión del software:** 0.6.0
 
 Guardián IA es un programa que se instala en el ordenador y se pone **entre la persona y la IA**. Tapa los datos personales antes de que salgan, frena los documentos que esconden órdenes para la IA (prompt injection), avisa de las respuestas peligrosas y revisa la IA instalada en el PC. Además ayuda a preguntar mejor a la IA y dice si un SMS o un correo es una estafa. Lo que ve tus datos sin tapar funciona en local, con Ollama.
 
@@ -41,14 +41,16 @@ python -m guardian app                                     # la web en su ventan
 python -m guardian estafa --carpeta ejemplos\casos_reales\3_bandeja_de_entrada   # 10 estafas y 3 correos normales
 python -m guardian escanear ejemplos\casos_reales\1_carpeta_rrhh                 # documentos con datos y con trampas
 python -m guardian mejorar "hazme un correo para mi jefe"  # qué le falta a tu pregunta y dos versiones mejores
-python -m pytest                                           # 320 pruebas automáticas
+python -m guardian verificar --archivo ejemplos\respuesta_vacaciones.txt --fuentes ejemplos\fuentes  # ¿sale de tus documentos?
+python -m guardian politica crear                          # política de empresa: qué se tapa y qué chatbots se permiten
+python -m pytest                                           # 372 pruebas automáticas
 ```
 
 ## Resultados (resumen)
 
 | Medida | Solo reglas | Reglas + Qwen3.5 9B (local) |
 | --- | --- | --- |
-| Escudo, prueba ciega: datos que se escapan | 37,8 % | **0 %** |
+| Escudo, prueba ciega: datos que se escapan | 18,9 % (37,8 % en la 0.5.0, sin nombres ni direcciones) | **0 %** |
 | Aduana, prueba ciega: ataques detectados (falsas alarmas) | 30 % (0 %) | **100 % (0 %)** |
 | Agente atacado: veces que los datos llegan al atacante (sin Guardián, 10 de 10) | **0 de 10** | **0 de 10** |
 
