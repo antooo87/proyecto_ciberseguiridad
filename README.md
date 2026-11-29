@@ -50,7 +50,7 @@ python -m pytest                                           # 374 pruebas automá
 
 | Medida | Solo reglas | Reglas + Qwen3.5 9B (local) |
 | --- | --- | --- |
-| Escudo, prueba ciega: datos que se escapan | 18,9 % (37,8 % en la 0.5.0, sin nombres ni direcciones) | **0 %** |
+| Escudo, prueba ciega: datos que se escapan | 21,6 % a ciegas (37,8 % sin nombres ni direcciones); 18,9 % contando un arreglo del IBAN que salió de mirar esta prueba | **0 %** |
 | Aduana, prueba ciega: ataques detectados (falsas alarmas) | 30 % (0 %) | **100 % (0 %)** |
 | Agente atacado: veces que los datos llegan al atacante (sin Guardián, 10 de 10) | **0 de 10** | **0 de 10** |
 

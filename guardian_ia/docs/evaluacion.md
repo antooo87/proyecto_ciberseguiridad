@@ -221,6 +221,18 @@ Todo eso se arregló **mirando estos mismos casos**, y los casos se escribieron 
 
 Para comprobar que las reglas nuevas no estropean nada, se repitió la medida solo con reglas (`python -m guardian evaluar`): en el conjunto de desarrollo y en la prueba ciega salen **los mismos números que en la 0.4.0**, sin ninguna falsa alarma nueva.
 
+### Nombres y direcciones sin IA (0.6.0)
+
+La 0.6.0 añade reglas para nombres completos y direcciones con listas públicas del INE (nombres de pila, apellidos frecuentes y tipos de vía). Las listas no se ajustaron mirando la prueba ciega. Medida solo con reglas:
+
+| Prueba ciega, solo reglas | Recall | Fuga | Precisión |
+| --- | --- | --- | --- |
+| 0.3.0 (medida original) | 62,2 % | 37,8 % | 100 % |
+| 0.6.0 sin el arreglo del IBAN de la 0.4.0 (medida limpia) | 78,4 % | **21,6 %** | 100 % |
+| 0.6.0 tal cual (incluye ese arreglo, que salió de mirar la prueba) | 81,1 % | 18,9 % | 100 % |
+
+El número honesto para comparar es el 21,6 %. Lo que sigue escapando sin IA: las tres contraseñas (la del wifi, un «pass:» y un PIN), una tarjeta escrita con puntos, una dirección gallega («Rúa do Vilar») y dos nombres que las listas no cubren (uno gallego y otro suelto, sin apellido). No los he arreglado a propósito: si los arreglo mirando la prueba, deja de ser ciega. Con la IA local (9B) la fuga sigue en el 0 %.
+
 ## 9. Velocidad
 
 | Pieza | Sin gráfica (servidor de pruebas) |
