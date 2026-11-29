@@ -12,6 +12,7 @@ Se usa con un doble clic (una web local en su propia ventana), dentro de ChatGPT
 | --- | --- |
 | [`guardian_ia/`](guardian_ia/) | **El software**: código (`guardian/`), extensión del navegador (`extension/`), pruebas automáticas (`tests/`), ejemplos y casos reales, evaluación y documentación técnica (`docs/`). Instrucciones completas en [`guardian_ia/README.md`](guardian_ia/README.md) y novedades de cada versión en [`guardian_ia/CHANGELOG.md`](guardian_ia/CHANGELOG.md) |
 | [`memoria/`](memoria/) | **La memoria**: planteamiento inicial, memoria de la entrega intermedia, [**memoria final**](memoria/3_Memoria_final_Guardian_IA.pdf) (PDF y Word) y capturas (las de la entrega final, en [`memoria/capturas/entrega_final/`](memoria/capturas/entrega_final/)) |
+| [`entrega_final/`](entrega_final/) | **La entrega final**: el vídeo de la presentación con la demostración y una guía de qué es cada parte (memoria, vídeo y código) |
 | [`.github/workflows/`](.github/workflows/) | Integración continua: en cada cambio, las pruebas en Windows y Linux, la extensión en un Chromium de verdad y el instalador en un Windows limpio |
 
 ## Instalación (Windows)
