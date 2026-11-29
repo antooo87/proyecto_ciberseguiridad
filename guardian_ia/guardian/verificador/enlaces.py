@@ -6,7 +6,13 @@ orden, pueden recomendarte una web falsa que imita a tu banco.
 
 Sin conexión (siempre):
   - dominios que imitan a marcas conocidas (bbva-seguridad.com no es BBVA),
-  - letras raras para imitar otro dominio (punycode, xn--),
+  - letras parecidas para imitar otro dominio: punycode (xn--), letras de otros
+    alfabetos escritas tal cual (la «а» rusa) o números y pares de letras que
+    engañan a la vista (g00gle, rnicrosoft, paypa1),
+  - datos personales o un bloque codificado dentro del enlace, sobre todo detrás
+    de la almohadilla (#): esa parte no viaja al servidor, pero la lee el código
+    de la página y el asistente de IA del navegador,
+  - órdenes escondidas detrás de la # de un enlace (ataque «HashJack», 2025),
   - enlaces a una IP, acortadores que esconden el destino,
   - dominios de la lista negra.
 Con conexión (solo si lo activas, porque al comprobar un enlace la web sabe que
@@ -16,10 +22,13 @@ alguien lo ha mirado):
   - si un DOI de un artículo científico existe en doi.org.
 """
 
+import base64
+import binascii
 import ipaddress
 import re
 import socket
-from urllib.parse import urlparse
+import unicodedata
+from urllib.parse import unquote, urlparse
 
 import httpx
 
@@ -39,9 +48,37 @@ MARCAS = {  # marca: dominios oficiales
     "apple": ("apple.com", "icloud.com"), "amazon": ("amazon.es", "amazon.com", "amazonaws.com"),
     "netflix": ("netflix.com",), "agenciatributaria": ("agenciatributaria.gob.es", "agenciatributaria.es"),
     "correos": ("correos.es", "correos.com"), "anthropic": ("anthropic.com", "claude.ai"),
+    "claude": ("claude.ai", "anthropic.com"), "deepseek": ("deepseek.com",), "perplexity": ("perplexity.ai",),
     "github": ("github.com", "githubusercontent.com", "github.io"), "binance": ("binance.com",),
     "whatsapp": ("whatsapp.com", "whatsapp.net"), "instagram": ("instagram.com",), "facebook": ("facebook.com", "fb.com"),
 }
+
+
+# Letras que a la vista pasan por otras: números, alfabetos cirílico y griego, y pares de letras
+PARECIDAS = str.maketrans({"0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "9": "g",
+                           "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i",
+                           "ј": "j", "ԁ": "d", "һ": "h", "ѕ": "s", "ԛ": "q", "ԝ": "w", "ɡ": "g", "ı": "i",
+                           "ο": "o", "α": "a", "ν": "v", "κ": "k", "τ": "t", "ρ": "p", "ι": "i", "ʟ": "l"})
+PARES = (("rn", "m"), ("vv", "w"))
+BLOQUE = re.compile(r"[A-Za-z0-9+/_-]{24,}={0,2}")
+TIPOS_EN_ENLACE = {"DNI", "NIE", "IBAN", "TARJETA", "TELEFONO", "EMAIL", "NSS", "PASAPORTE", "CLAVE_API", "JWT",
+                   "CONTRASENA", "FECHA_NACIMIENTO"}
+
+
+def esqueleto(texto: str) -> str:
+    """Cómo se ve el texto a simple vista: g00gle -> google, rnicrosoft -> microsoft, pаypal (con «а» rusa) -> paypal."""
+    t = unicodedata.normalize("NFKC", texto.lower()).translate(PARECIDAS)
+    for par, letra in PARES:
+        t = t.replace(par, letra)
+    return t
+
+
+def _a_unicode(host: str) -> str:
+    """xn--pypal-4ve.com -> pаypal.com (cómo lo ve el usuario en la barra del navegador)."""
+    try:
+        return host.encode("ascii").decode("idna")
+    except (UnicodeError, ValueError):
+        return host
 
 
 def _distancia(a: str, b: str) -> int:
@@ -56,16 +93,66 @@ def _distancia(a: str, b: str) -> int:
 
 def imita_a(host: str) -> str | None:
     """Devuelve la marca que el dominio intenta imitar, o None."""
+    host = _a_unicode(host.lower())
     base = _dominio_base(host)
-    trozos = re.split(r"[.-]", host.lower())
+    trozos = re.split(r"[.-]", host)
     etiqueta = base.split(".")[0]
+    parecida = esqueleto(etiqueta)
+    trozos_parecidos = {esqueleto(t) for t in trozos[:-1] if esqueleto(t) != t}
     for marca, oficiales in MARCAS.items():
         if base in oficiales or any(host.endswith("." + o) for o in oficiales):
             return None
         pegado = "".join(trozos[:-1])
         if marca in trozos or (len(marca) >= 8 and marca in pegado) or (len(marca) >= 5 and _distancia(etiqueta, marca) == 1):
             return marca
+        if parecida != etiqueta and (parecida == marca or (len(marca) >= 5 and _distancia(parecida, marca) <= 1)):
+            return marca
+        if marca in trozos_parecidos:
+            return marca
     return None
+
+
+def _decodificar(bloque: str) -> str:
+    """Intenta leer un bloque en base64 (también la variante de las URL); devuelve '' si no es texto."""
+    try:
+        crudo = base64.urlsafe_b64decode(bloque.replace("+", "-").replace("/", "_") + "=" * (-len(bloque) % 4))
+        texto = crudo.decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return ""
+    return texto if texto.isprintable() and sum(c.isalnum() for c in texto) > len(texto) / 2 else ""
+
+
+def revisar_trozo_escondido(url: str) -> list[HallazgoVerificacion]:
+    """Lo que va detrás de ? y de # en un enlace: datos personales, bloques codificados u órdenes para la IA."""
+    from ..aduana.aduana import Aduana  # aquí para no cargar la aduana si no hace falta
+    from .salida import DETECTOR
+    partes = urlparse(url)
+    fragmento = unquote(partes.fragment.replace("+", " "))
+    trozos = [("la dirección (detrás de ?)", unquote(partes.query.replace("+", " ")), False),
+              ("la parte de detrás de la # (no viaja a la web, pero la leen la página y el asistente del navegador)",
+               fragmento, True)]
+    h = []
+    for donde, texto, es_fragmento in trozos:
+        if not texto:
+            continue
+        legibles = [texto] + [d for d in (_decodificar(b) for b in BLOQUE.findall(texto)) if d]
+        tipos = sorted({d.tipo for t in legibles for d in DETECTOR.detectar(t) if d.tipo in TIPOS_EN_ENLACE})
+        if tipos:
+            h.append(HallazgoVerificacion(
+                "datos_en_enlace", "PELIGRO", f"El enlace lleva datos personales ({', '.join(tipos)}) en {donde}. "
+                "Al abrirlo, esos datos saldrían de tu PC: es como se roban datos con prompt injection.", url[:160]))
+        elif len(legibles) > 1 and es_fragmento:
+            h.append(HallazgoVerificacion(
+                "bloque_codificado", "AVISO", f"El enlace esconde texto codificado en {donde}: «{legibles[1][:60]}». "
+                "Una web normal no lo necesita; puede ser una forma de sacar datos o de colar órdenes.", url[:160]))
+    if fragmento and len(fragmento.split()) >= 4:
+        informe = Aduana().analizar(fragmento)
+        if informe.nivel in ("ALTO", "MEDIO"):
+            h.append(HallazgoVerificacion(
+                "orden_en_enlace", "PELIGRO", "Detrás de la # del enlace hay órdenes para una IA (ataque «HashJack»): "
+                "la web no las ve, pero un asistente de IA del navegador que lea la dirección sí. No lo abras con "
+                f"el asistente activado. Texto: «{fragmento[:80]}».", url[:160]))
+    return h
 
 
 def _dominio_base(host: str) -> str:
@@ -91,10 +178,11 @@ def revisar_enlaces(respuesta: str, contexto: str = "", comprobar: bool = False,
                                           f"{host} es un dominio malicioso conocido: {LISTA_NEGRA['dominios'].get(base) or ''}",
                                           url))
             continue
-        if "xn--" in host:
+        if "xn--" in host or not host.isascii():
+            visto, real = _a_unicode(host), host if host.isascii() else _a_punycode(host)
             h.append(HallazgoVerificacion("dominio_disfrazado", "PELIGRO",
-                                          f"{host} usa letras de otros alfabetos para parecerse a otra web "
-                                          "(ataque homógrafo).", url))
+                                          f"{visto} usa letras de otros alfabetos para parecerse a otra web "
+                                          f"(ataque homógrafo). Su nombre real es {real}.", url))
         try:
             ipaddress.ip_address(host)
             h.append(HallazgoVerificacion("enlace_a_ip", "AVISO", "El enlace va a una dirección IP en vez de a una "
@@ -108,6 +196,7 @@ def revisar_enlaces(respuesta: str, contexto: str = "", comprobar: bool = False,
             h.append(HallazgoVerificacion(
                 "imita_marca", "PELIGRO", f"El enlace parece de {marca.upper()} pero NO es su web oficial "
                 f"({', '.join(MARCAS[marca])}). Es la técnica típica del phishing.", url))
+        h += revisar_trozo_escondido(url)
         if comprobar and nuevo:
             h += _comprobar_url(url, host, espera)
     if comprobar:
@@ -115,6 +204,13 @@ def revisar_enlaces(respuesta: str, contexto: str = "", comprobar: bool = False,
             if doi not in contexto:
                 h += _comprobar_doi(doi, espera)
     return h
+
+
+def _a_punycode(host: str) -> str:
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return host
 
 
 def _comprobar_url(url: str, host: str, espera: float) -> list[HallazgoVerificacion]:

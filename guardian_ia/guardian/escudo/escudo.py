@@ -23,7 +23,7 @@ MARCADOR = re.compile(r"\[\s*([A-Za-z_]+?_\d+)\s*\]")
 ZONA_ENLACE = re.compile(r"\]\([^)]*\)|https?://\S+|(?:src|href)\s*=\s*[\"'][^\"']*[\"']", re.IGNORECASE)
 
 # Tipos en los que "1234 5678" y "12345678" son el mismo dato
-TIPOS_NUMERICOS = {"DNI", "NIE", "IBAN", "TARJETA", "TELEFONO", "MATRICULA"}
+TIPOS_NUMERICOS = {"DNI", "NIE", "CIF", "NSS", "PASAPORTE", "IBAN", "TARJETA", "TELEFONO", "MATRICULA"}
 
 
 def normalizar(tipo: str, valor: str) -> str:
@@ -81,7 +81,11 @@ class ResultadoEscudo:
 
 
 class Escudo:
-    def __init__(self, detector_ia=None, tipos_ignorados=()):
+    def __init__(self, detector_ia=None, tipos_ignorados=None):
+        if tipos_ignorados is None:  # lo que diga la política de la empresa (politica.json), si la hay
+            from ..politica import tipos_sin_tapar
+            tipos_ignorados = tipos_sin_tapar()
+        self.tipos_ignorados = set(tipos_ignorados)
         self.detector_regex = DetectorRegex(tipos_ignorados=tipos_ignorados)
         self.detector_ia = detector_ia  # None = solo expresiones regulares
 
@@ -90,7 +94,7 @@ class Escudo:
         avisos = []
         if self.detector_ia is not None:
             try:
-                hallazgos += self.detector_ia.detectar(texto)
+                hallazgos += [h for h in self.detector_ia.detectar(texto) if h.tipo not in self.tipos_ignorados]
             except ErrorIA as e:
                 avisos.append(f"Detector IA no disponible, solo se usan reglas: {e}")
         return resolver_solapes(hallazgos), avisos

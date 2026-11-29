@@ -29,6 +29,7 @@ a páginas web (cabecera Origin) y puede exigir una clave.
 """
 
 import copy
+import itertools
 import json
 import re
 import secrets
@@ -46,7 +47,9 @@ from .escudo import Boveda, Escudo
 from .registro import Registro
 from .terminal import AMARILLO, COLOR_GRAVEDAD, FIN, ROJO, resumen
 from .verificador import Verificador, neutralizar_imagenes
+from .verificador.enlaces import revisar_enlaces
 from .verificador.salida import revisar_salida
+from .verificador.verificador import InformeVerificacion
 
 MAX_CUERPO = 8 * 2**20  # 8 MB por petición
 HOSTS_LOCALES = {"127.0.0.1", "localhost", "::1"}
@@ -333,11 +336,15 @@ class ProxyGuardian:
                     funcion = llamada["function"]
                     funcion["arguments"] = _sobre_argumentos(funcion.get("arguments", ""), _sin_marcas)
         contenido = mensaje.get("content") or ""
-        verificacion = self.verificador.revisar(contenido, contexto=contexto, boveda=boveda)
+        verificacion = self.verificador.revisar(contenido, contexto=contexto, boveda=boveda,
+                                                peticion=origen.get("tuyo_tapado"), leido=origen.get("leido_tapado"))
         informe["verificacion"] = max(informe["verificacion"], verificacion.nivel,
                                       key=["OK", "AVISO", "PELIGRO"].index)
         alertas = [h.explicacion for h in verificacion.hallazgos if h.gravedad == "PELIGRO"]
         informe["avisos"] += [h.explicacion for h in verificacion.hallazgos if h.gravedad != "INFO"]
+        for h in verificacion.hallazgos:
+            if h.gravedad != "INFO":  # para el registro: solo el tipo, nunca el texto
+                informe["avisos_respuesta"][h.tipo] = informe["avisos_respuesta"].get(h.tipo, 0) + 1
 
         llamadas, bloqueadas = [], []
         for i, llamada in enumerate(mensaje.get("tool_calls") or []):
@@ -417,30 +424,39 @@ class ProxyGuardian:
         except ValueError as e:
             raise ErrorProxy(502, f"La IA devolvió algo que no es JSON: {r.text[:200]}") from e
 
-    def procesar(self, cuerpo: dict) -> dict:
-        """Recibe una petición /chat/completions y devuelve la respuesta de la IA ya revisada."""
-        inicio = time.perf_counter()
+    def _preparar(self, cuerpo: dict):
+        """Pasos 1 y 2 (aduana y escudo) de una petición. Devuelve lo que hace falta para revisar la respuesta."""
         if not isinstance(cuerpo.get("messages"), list):
             raise ErrorProxy(400, "Falta la lista 'messages'.")
         boveda = Boveda()
         informe: dict[str, Any] = {"datos_tapados": {}, "herramientas_revisadas": 0, "resultados_bloqueados": 0,
                                    "contaminado": False, "verificacion": "OK", "acciones_bloqueadas": [],
-                                   "avisos": [], "reintentos": 0, "acciones_aceptadas": [],
+                                   "avisos": [], "avisos_respuesta": {}, "reintentos": 0, "acciones_aceptadas": [],
                                    "sospechosos": [], "tapados": []}
         originales = [m for m in cuerpo["messages"] if isinstance(m, dict)]
         texto_tuyo = "\n".join(_textos(m.get("content")) for m in originales if m.get("role") in ROLES_DE_CONFIANZA)
         texto_leido = "\n".join(_textos(m.get("content")) for m in originales if m.get("role") in ("tool", "function"))
         origen = {"texto_tuyo": texto_tuyo.lower(), "tuyos": _destinos(texto_tuyo), "leidos": _destinos(texto_leido)}
         mensajes = [self._revisar_mensaje(m, boveda, informe) for m in originales]
+        # Ya tapados, como los verá la IA: para saber si su respuesta repite lo que pedía algo que ha leído
+        origen["tuyo_tapado"] = "\n".join(_textos(m.get("content")) for m in mensajes if m.get("role") == "user")
+        origen["leido_tapado"] = "\n".join(_textos(m.get("content")) for m in mensajes
+                                           if m.get("role") in ("tool", "function"))
         peticion = {**cuerpo, "messages": mensajes, "stream": False}
         peticion.pop("stream_options", None)
         if self.modelo:
             peticion["model"] = self.modelo
         if self.sin_pensar:
             peticion.setdefault("reasoning_effort", "none")
+        contexto = "\n".join(_textos(m.get("content")) for m in mensajes)
+        return boveda, informe, origen, peticion, contexto
+
+    def procesar(self, cuerpo: dict) -> dict:
+        """Recibe una petición /chat/completions y devuelve la respuesta de la IA ya revisada."""
+        inicio = time.perf_counter()
+        boveda, informe, origen, peticion, contexto = self._preparar(cuerpo)
         datos = self._preguntar(peticion)
 
-        contexto = "\n".join(_textos(m.get("content")) for m in mensajes)
         notas = not cuerpo.get("response_format")  # si la app espera JSON, los avisos no se meten en el texto
         elecciones = datos.get("choices", [])
         for eleccion in elecciones:
@@ -462,9 +478,88 @@ class ProxyGuardian:
                               herramientas_revisadas=informe["herramientas_revisadas"],
                               resultados_bloqueados=informe["resultados_bloqueados"],
                               acciones_bloqueadas=[a["herramienta"] for a in informe["acciones_bloqueadas"]],
-                              verificacion=informe["verificacion"], reintentos=informe["reintentos"],
+                              verificacion=informe["verificacion"], avisos_respuesta=informe["avisos_respuesta"],
+                              reintentos=informe["reintentos"],
                               segundos=informe["segundos"])
         return datos
+
+    # ------------------------------------------------------------ streaming
+    def procesar_en_trozos(self, cuerpo: dict):
+        """Streaming de verdad: el texto te llega a trozos mientras la IA escribe, pero cada trozo pasa antes por el
+        Guardián. Se suelta por líneas o palabras enteras (nunca un enlace ni un marcador a medias) y un bloque de
+        código solo cuando está completo, porque un comando se revisa entero. Si un trozo trae algo peligroso, la
+        respuesta se corta ahí. Al final se revisa la respuesta entera (eco de trampas...) y se añaden los avisos.
+
+        Va devolviendo textos (str) y, al terminar, el informe del Guardián (dict). Las peticiones con herramientas
+        (agentes) no usan esto: una acción se revisa entera antes de dejarla pasar."""
+        inicio = time.perf_counter()
+        boveda, informe, origen, peticion, contexto = self._preparar(cuerpo)
+        peticion["stream"] = True
+        completo, pendiente, cortado, modelo = "", "", False, peticion.get("model")
+        try:
+            with self.http.stream("POST", "/chat/completions", json=peticion) as r:
+                if r.status_code != 200:
+                    r.read()
+                    raise ErrorProxy(502, f"La IA respondió {r.status_code}: {r.text[:300]}")
+                for delta, modelo_ia in _trozos_de_la_ia(r):
+                    modelo = modelo_ia or modelo
+                    completo += delta
+                    pendiente += delta
+                    listo, pendiente = _cortar_seguro(pendiente)
+                    if listo:
+                        texto, peligro = self._revisar_trozo(listo, boveda, contexto, informe)
+                        if texto:
+                            yield texto
+                        if peligro:
+                            cortado = True
+                            yield f"\n\n⚠️ Guardián: he cortado la respuesta aquí. {peligro}"
+                            break
+        except httpx.HTTPError as e:
+            if not completo:
+                raise ErrorProxy(502, f"No puedo hablar con la IA en {self.url_ia}: {e}") from e
+            yield "\n\n⚠️ Guardián: se ha cortado la conexión con la IA."
+        if pendiente and not cortado:
+            texto, peligro = self._revisar_trozo(pendiente, boveda, contexto, informe)
+            if texto:
+                yield texto
+            if peligro:
+                cortado = True
+                yield f"\n\n⚠️ Guardián: he quitado el final de la respuesta. {peligro}"
+        if not cortado:  # lo que solo se ve con la respuesta entera: si repite lo que pedía una trampa, etc.
+            verificacion = self.verificador.revisar(completo, contexto=contexto, boveda=boveda,
+                                                    peticion=origen.get("tuyo_tapado"),
+                                                    leido=origen.get("leido_tapado"))
+            self._apuntar_verificacion(verificacion, informe)
+            alertas = [h.explicacion for h in verificacion.hallazgos if h.gravedad == "PELIGRO"]
+            nota = "\n".join([f"⚠️ Guardián: {a}" for a in alertas] + [_nota_de_lo_leido(informe)]).strip()
+            if nota:
+                yield f"\n\n{nota}"
+        informe["segundos"] = round(time.perf_counter() - inicio, 2)
+        informe["streaming"] = True
+        self.registro.apuntar("proxy", modelo=modelo, datos_tapados=informe["datos_tapados"],
+                              herramientas_revisadas=informe["herramientas_revisadas"],
+                              resultados_bloqueados=informe["resultados_bloqueados"], acciones_bloqueadas=[],
+                              verificacion=informe["verificacion"], avisos_respuesta=informe["avisos_respuesta"],
+                              reintentos=0, segundos=informe["segundos"], streaming=True, cortado=cortado)
+        yield informe
+
+    def _apuntar_verificacion(self, verificacion, informe: dict) -> None:
+        informe["verificacion"] = max(informe["verificacion"], verificacion.nivel, key=["OK", "AVISO", "PELIGRO"].index)
+        for h in verificacion.hallazgos:
+            if h.gravedad != "INFO":  # para el registro: solo el tipo, nunca el texto
+                if h.explicacion not in informe["avisos"]:
+                    informe["avisos"].append(h.explicacion)
+                informe["avisos_respuesta"][h.tipo] = informe["avisos_respuesta"].get(h.tipo, 0) + 1
+
+    def _revisar_trozo(self, trozo: str, boveda: Boveda, contexto: str, informe: dict) -> tuple[str, str]:
+        """Devuelve el trozo ya con tus datos puestos, o un motivo para cortar si trae algo peligroso."""
+        hallazgos = [h for h in revisar_salida(trozo, boveda) + revisar_enlaces(trozo, contexto)
+                     if h.gravedad == "PELIGRO"]
+        if hallazgos:
+            verificacion = InformeVerificacion(hallazgos)
+            self._apuntar_verificacion(verificacion, informe)
+            return "", hallazgos[0].explicacion
+        return neutralizar_imagenes(Escudo.restaurar(trozo, boveda)), ""
 
     def modelos(self) -> dict:
         try:
@@ -477,6 +572,45 @@ class ProxyGuardian:
 
 
 # ---------------------------------------------------------------- servidor HTTP
+def _trozos_de_la_ia(r: httpx.Response):
+    """Lee la respuesta en streaming de la IA (formato SSE de OpenAI). Si la IA no sabe hacer streaming y
+    contesta de una vez (JSON normal), se devuelve entera como un solo trozo."""
+    if "json" in r.headers.get("content-type", "") and "event-stream" not in r.headers.get("content-type", ""):
+        r.read()
+        datos = r.json()
+        mensaje = ((datos.get("choices") or [{}])[0].get("message") or {})
+        yield mensaje.get("content") or "", datos.get("model")
+        return
+    for linea in r.iter_lines():
+        if not linea.startswith("data:"):
+            continue
+        carga = linea[5:].strip()
+        if carga == "[DONE]":
+            return
+        try:
+            datos = json.loads(carga)
+        except ValueError:
+            continue
+        for eleccion in datos.get("choices") or []:
+            contenido = (eleccion.get("delta") or {}).get("content")
+            if contenido:
+                yield contenido, datos.get("model")
+
+
+def _cortar_seguro(texto: str, maximo: int = 300) -> tuple[str, str]:
+    """Separa lo que ya se puede revisar y enseñar de lo que hay que esperar.
+    Se corta tras la última línea completa, o en un espacio si la línea es muy larga, pero nunca dentro de un
+    bloque de código (```) que no se ha cerrado: un comando se revisa entero."""
+    if texto.count("```") % 2 == 1:  # bloque de código abierto: se espera a que se cierre
+        inicio = texto.rfind("```")
+        listo, resto = _cortar_seguro(texto[:inicio], maximo)
+        return listo, resto + texto[inicio:]
+    corte = texto.rfind("\n") + 1
+    if not corte and len(texto) > maximo:
+        corte = texto.rfind(" ") + 1
+    return texto[:corte], texto[corte:]
+
+
 def resumen_de_peticion(informe: dict) -> str:
     """Lo que ha hecho el Guardián con una petición, en una línea para la pantalla del proxy.
 
@@ -589,6 +723,9 @@ class _Manejador(BaseHTTPRequestHandler):
         except ValueError as e:
             self._error(400, f"JSON no válido: {e}")
             return
+        if cuerpo.get("stream") and not cuerpo.get("tools") and not cuerpo.get("response_format"):
+            self._en_trozos(cuerpo)  # charla normal: streaming de verdad, revisado trozo a trozo
+            return
         try:
             datos = self.server.proxy.procesar(cuerpo)
         except ErrorProxy as e:
@@ -599,6 +736,39 @@ class _Manejador(BaseHTTPRequestHandler):
             self._sse(datos)
         else:
             self._json(200, datos)
+
+    def _en_trozos(self, cuerpo: dict) -> None:
+        trozos = self.server.proxy.procesar_en_trozos(cuerpo)
+        try:
+            primero = next(trozos)
+        except ErrorProxy as e:
+            self._error(e.codigo, str(e))
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        base = {"id": f"guardian-{secrets.token_hex(6)}", "object": "chat.completion.chunk", "created": int(time.time()),
+                "model": cuerpo.get("model") or ""}
+
+        def mandar(delta: dict, final: Optional[str] = None, extra: Optional[dict] = None) -> None:
+            trozo = {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": final}], **(extra or {})}
+            self.wfile.write(f"data: {json.dumps(trozo, ensure_ascii=False)}\n\n".encode("utf-8"))
+            self.wfile.flush()
+
+        try:
+            mandar({"role": "assistant", "content": ""})
+            for trozo in itertools.chain([primero], trozos):
+                if isinstance(trozo, dict):  # el informe del Guardián: último trozo
+                    self._resumen = resumen_de_peticion(trozo)
+                    mandar({}, "stop", {"guardian": trozo})
+                    break
+                mandar({"content": trozo})
+            self.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            trozos.close()  # el programa ha cerrado la conexión: se deja de pedir a la IA
+        self.close_connection = True
 
     def _sse(self, datos: dict) -> None:
         """Si el programa pidió 'stream', se le manda la respuesta (ya revisada) en el formato de trozos."""

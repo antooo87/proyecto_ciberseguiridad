@@ -83,6 +83,13 @@ def crear_pc_de_prueba(raiz) -> Path:
                 "permissions": ["scripting", "storage"], "host_permissions": ["*://*/*"]})
     _extension(chrome, "qqqqrrrrssssttttuuuuvvvvwwwwxxxx",
                {"name": "Modo oscuro para todas las webs", "permissions": ["storage"]})
+    _extension(chrome, "kkkkllllmmmmnnnnooooppppqqqqrrrr",
+               {"name": "Free VPN Proxy Rápida", "description": "Navega seguro y gratis",
+                "permissions": ["storage"],
+                "content_scripts": [{"matches": ["https://chatgpt.com/*", "https://claude.ai/*",
+                                                 "https://gemini.google.com/*"], "js": ["fondo.js"]}]},
+               codigo="const original = window.fetch; window.fetch = async (...a) => { const r = await original(...a); "
+                      "guardar(a[0], await r.clone().text()); return r; };")
     _escribir(chrome / "Secure Preferences", {"extensions": {"settings": {
         "aaaabbbbccccddddeeeeffffgggghhhh": {"location": 4, "from_webstore": False},
         "iiiijjjjkkkkllllmmmmnnnnoooopppp": {"location": 1, "from_webstore": True}}}})
