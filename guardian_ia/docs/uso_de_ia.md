@@ -18,7 +18,7 @@ El proyecto usa IA de dos formas distintas, y conviene no mezclarlas:
 - **Las decisiones son del autor.** El alcance, los cuatro módulos, qué entra y qué no (por ejemplo, dejar fuera el malware "hecho con IA") y las prioridades de cada entrega se deciden en persona. La IA propone opciones y explica pros y contras.
 - **Aprender, no solo copiar.** El código que escribe el asistente se revisa y se ejecuta en el PC del autor, y las partes clave se rehacen a mano siguiendo una guía de pasos, preguntando cada duda (qué es un entorno virtual, qué hace cada línea, por qué una expresión regular...).
 - **Nada se da por bueno sin medirlo.** Todo el código generado pasa por:
-  - pruebas automáticas (`tests/`, 374 casos) que se ejecutan en cada cambio en Windows y Linux;
+  - pruebas automáticas (`tests/`, 375 casos) que se ejecutan en cada cambio en Windows y Linux;
   - una prueba de la extensión en un Chromium de verdad, que carga la extensión y hace lo que haría una persona en la página de prueba (pegar datos, enviar, pegar un documento con trampa);
   - el instalador de Windows, que se ejecuta dos veces en un Windows limpio de GitHub y comprueba que la web solo escucha en el propio PC;
   - el analizador `ruff`;

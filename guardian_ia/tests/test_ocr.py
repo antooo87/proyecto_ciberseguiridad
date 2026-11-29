@@ -49,6 +49,20 @@ def test_pdf_escaneado(tmp_path):
     assert lectura.formato.startswith("pdf escaneado") and "12345678Z" in lectura.texto
 
 
+def test_imagen_sin_texto_no_sale_limpia(monkeypatch):
+    """Una foto en la que el OCR no lee nada no se da por buena: sale como «no se puede leer»."""
+    from guardian import escaner
+    from guardian.aduana import lectores
+    monkeypatch.setattr(lectores, "texto_de_imagen", lambda datos, extension: "  \n ")
+    monkeypatch.setattr(lectores, "texto_casi_invisible", lambda datos, visible: [])
+    with pytest.raises(ErrorLectura, match="no ha leído ningún texto"):
+        leer(b"\x89PNG\r\n\x1a\n", "dni_escaneado.png")
+    from guardian.aduana import Aduana as _Aduana
+    from guardian.escudo import Escudo
+    r = escaner.revisar_archivo(b"\x89PNG\r\n\x1a\n", Escudo(), _Aduana(), "dni_escaneado.png")
+    assert r.veredicto == escaner.ILEGIBLE
+
+
 def test_sin_tesseract_lo_dice_y_como_instalarlo(monkeypatch):
     monkeypatch.setattr(ocr, "buscar_tesseract", lambda: None)
     with pytest.raises(ErrorLectura, match="Tesseract"):

@@ -915,6 +915,9 @@ def leer_imagen(datos: bytes, extension: str = ".png") -> Lectura:
     escondido = texto_casi_invisible(datos, visible)
     ocultos = [TextoOculto(linea, "letra casi del color del fondo", "imagen") for linea in escondido]
     todo = visible + ("\n" + "\n".join(escondido) if escondido else "")
+    if sum(c.isalnum() for c in todo) < 3:  # sin texto: no se puede decir que esté «limpia»
+        raise ErrorLectura("Es una imagen, pero el OCR no ha leído ningún texto en ella (puede no tenerlo o verse "
+                           "mal). Mírala tú antes de dársela a una IA.")
     return Lectura(todo, visible, "imagen (leída con OCR)", ocultos)
 
 

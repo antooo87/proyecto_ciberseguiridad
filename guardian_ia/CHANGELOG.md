@@ -19,6 +19,9 @@ El trabajo futuro de la memoria, hecho: nombres y direcciones sin IA, OCR local,
 - **Web**: el menú enseña todas las páginas (sin el botón «View 3 more», en inglés, de Streamlit); la aduana y el escáner aceptan imágenes; «Verificar una respuesta» acepta una carpeta de fuentes. Revisada página a página en un Chromium de verdad, pulsando el botón principal de cada una: sin errores.
 - **Tienda de Chrome y prueba con usuarios (H7), preparadas**: `extension/tienda/empaquetar.py` crea el .zip sin los archivos de prueba; `ficha_tienda.md` trae los textos, la justificación de cada permiso y los pasos; `politica_privacidad.md`, la política de privacidad; `docs/prueba_con_usuarios.md`, el protocolo con cinco tareas y el cuestionario SUS. Publicar y hacer la prueba necesitan la cuenta de desarrollador y personas de verdad.
 
+### Arreglado
+- Una imagen en la que el OCR no lee ningún texto (una foto sin letras o muy borrosa) ya no sale como LIMPIO: sale como NO SE PUEDE LEER, con el aviso de mirarla a mano antes de dársela a una IA.
+
 ## [0.5.0] - 2026-11-24
 
 Para quien no sabe de informática: el Guardián te ayuda a preguntar mejor, te dice si un mensaje es una estafa, se abre con un doble clic y se ha probado con documentos y correos tan densos como los de una empresa de verdad.
