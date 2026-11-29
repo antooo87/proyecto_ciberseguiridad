@@ -283,16 +283,39 @@ def pagina_verificar():
                             help="Pega la web, el correo o el documento que leyó la IA. Miro si la respuesta "
                             "repite lo que pedía una trampa escondida en él (sin IA) y, con la IA local, si la "
                             "respuesta se basa de verdad en él.")
+    carpeta_fuentes = st.text_input("Carpeta con tus fuentes de confianza (opcional, sin IA)", "",
+                                    placeholder=r"C:\Users\tu_usuario\Documents\convenio",
+                                    help="El convenio, el manual de la empresa, tus apuntes... Para cada frase de la "
+                                    "respuesta busco de qué archivo sale, y aviso si da otro número o si no sale de "
+                                    "ninguno. Todo en tu PC.")
     comprobar = st.checkbox("Comprobar en Internet si los enlaces existen",
                             help="Se abre cada enlace nuevo: la web sabrá que alguien lo ha mirado.")
     if st.button("Verificar", type="primary"):
         juez = JuezRespaldo(cliente_local(modelo_detector)) if doc_base.strip() else None
         informe = Verificador(juez, comprobar).revisar(respuesta, contexto=doc_base, documento=doc_base or None,
                                                        leido=doc_base or None)
+        citas = []
+        if carpeta_fuentes.strip():
+            from guardian.verificador.fuentes import Fuentes, revisar_con_fuentes
+            try:
+                fuentes = Fuentes.de_carpeta(carpeta_fuentes.strip().strip('"'))
+            except NotADirectoryError as e:
+                st.error(f"{e}. Copia la ruta de la carpeta desde la barra del Explorador de Windows.")
+            else:
+                hallazgos, citas = revisar_con_fuentes(respuesta, fuentes)
+                informe.hallazgos += hallazgos
+                informe.avisos += fuentes.avisos
         st.markdown(f"### Resultado: :{NIVEL_COLOR[informe.nivel]}[{informe.nivel}]")
         if not informe.hallazgos:
             st.success("No he encontrado comandos peligrosos, enlaces falsos ni intentos de sacar datos.")
         mostrar_verificacion(informe)
+        if citas:
+            st.markdown("#### De dónde sale cada frase")
+            for cita in citas:
+                if cita.archivo:
+                    st.markdown(f"- {cita.frase}  \n  :green[→ **{cita.archivo}**]: «{cita.trozo[:160]}»")
+                else:
+                    st.markdown(f"- {cita.frase}  \n  :orange[→ no sale de ninguno de tus documentos]")
 
 # ---------------- 5. Revisar mi PC ----------------
 def pagina_revisar():

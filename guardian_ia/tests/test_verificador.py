@@ -122,3 +122,28 @@ def test_almohadillas_normales_no_saltan():
     assert revisar_enlaces("Lee https://es.wikipedia.org/wiki/Python#Historia y "
                            "https://docs.python.org/3/library/re.html#re.compile?x=1 y "
                            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42") == []
+
+
+def test_fuentes_locales_citan_y_pillan_numeros_distintos():
+    from guardian.verificador.fuentes import Fuentes, revisar_con_fuentes
+    fuentes = Fuentes.de_textos({
+        "convenio.txt": "Artículo 12. Vacaciones.\nTendrás 23 días laborables de vacaciones al año, en dos periodos."
+                        "\n\nArtículo 14. Teletrabajo.\nSe puede teletrabajar 2 días por semana.",
+        "manual.txt": "La jornada es de 38 horas semanales de lunes a viernes."})
+    hallazgos, citas = revisar_con_fuentes(
+        "Tienes 25 días laborables de vacaciones al año. La jornada es de 38 horas semanales de lunes a viernes. "
+        "La empresa paga el gimnasio a toda la plantilla.", fuentes)
+    assert [(h.tipo, h.gravedad) for h in hallazgos] == [("contradice_fuente", "AVISO"), ("sin_fuente", "INFO")]
+    assert "«23 días»" in hallazgos[0].explicacion  # el de las vacaciones, no el de teletrabajo
+    assert [c.archivo for c in citas] == ["convenio.txt", "manual.txt", None]
+
+
+def test_verificar_con_fuentes_desde_la_terminal(capsys):
+    from pathlib import Path
+
+    from guardian.__main__ import main
+    ejemplos = Path(__file__).resolve().parents[1] / "ejemplos"
+    assert main(["verificar", "--archivo", str(ejemplos / "respuesta_vacaciones.txt"),
+                 "--fuentes", str(ejemplos / "fuentes")]) == 0
+    salida = capsys.readouterr().out
+    assert "convenio_oficinas.txt dice «23 días»" in salida and "sin fuente" in salida

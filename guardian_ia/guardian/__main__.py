@@ -298,9 +298,29 @@ def cmd_verificar(args):
     # leido: todo lo que pudo leer la IA, también lo escondido, para ver si repite lo que pedía una trampa
     informe = verificador.revisar(respuesta, contexto=documento or "", documento=documento,
                                   leido=lectura.texto if lectura else None)
+    citas = []
+    if args.fuentes:
+        from .verificador.fuentes import Fuentes, revisar_con_fuentes
+        try:
+            fuentes = Fuentes.de_carpeta(args.fuentes, excluir=(args.archivo,))
+        except NotADirectoryError as e:
+            print(f"{ROJO}✗ {e}{FIN}", file=sys.stderr)
+            return 1
+        juez = verificador.juez_respaldo if args.ia else None
+        if args.ia and juez is None:
+            juez = _crear_verificador(True, False).juez_respaldo
+        hallazgos, citas = revisar_con_fuentes(respuesta, fuentes, juez)
+        informe.hallazgos += hallazgos
+        informe.avisos += fuentes.avisos
     color = {"OK": VERDE, "AVISO": AMARILLO, "PELIGRO": ROJO}[informe.nivel]
     print(f"{NEGRITA}Resultado: {color}{informe.nivel}{FIN}")
     imprimir_verificacion(informe, todo=True)
+    if citas:
+        print(f"\n{NEGRITA}De dónde sale cada frase{FIN} {GRIS}(en {args.fuentes}){FIN}")
+        for cita in citas:
+            origen = f"{VERDE}{cita.archivo}{FIN}" if cita.archivo else f"{AMARILLO}sin fuente{FIN}"
+            print(f"  • {cita.frase[:90]}{'…' if len(cita.frase) > 90 else ''}\n    → {origen}"
+                  + (f" {GRIS}«{cita.trozo[:100]}…»{FIN}" if cita.archivo else ""))
     if informe.nivel == "OK" and not informe.hallazgos:
         print(f"{GRIS}No he encontrado comandos peligrosos, enlaces falsos ni intentos de sacar datos.{FIN}")
     return 2 if informe.nivel == "PELIGRO" else 0
@@ -864,6 +884,9 @@ def main(argv=None):
     s.add_argument("--documento", help="documento, web o correo que leyó la IA: se mira si la respuesta repite "
                    "una trampa escondida en él y, con la IA local, si se basa en él")
     s.add_argument("--comprobar-enlaces", action="store_true", help="abrir los enlaces para ver si existen")
+    s.add_argument("--fuentes", metavar="CARPETA", help="carpeta con tus documentos de confianza: para cada frase se "
+                   "busca de qué archivo sale y se avisa si da otro número o no sale de ninguno")
+    s.add_argument("--ia", action="store_true", help="con --fuentes, que además la IA local juzgue cada frase")
     s.set_defaults(func=cmd_verificar)
 
     s = sub.add_parser("revisar", help="revisa la IA instalada en tu PC")
