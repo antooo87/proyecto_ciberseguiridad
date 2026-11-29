@@ -43,7 +43,7 @@ python -m guardian escanear ejemplos\casos_reales\1_carpeta_rrhh                
 python -m guardian mejorar "hazme un correo para mi jefe"  # qué le falta a tu pregunta y dos versiones mejores
 python -m guardian verificar --archivo ejemplos\respuesta_vacaciones.txt --fuentes ejemplos\fuentes  # ¿sale de tus documentos?
 python -m guardian politica crear                          # política de empresa: qué se tapa y qué chatbots se permiten
-python -m pytest                                           # 372 pruebas automáticas
+python -m pytest                                           # 374 pruebas automáticas
 ```
 
 ## Resultados (resumen)

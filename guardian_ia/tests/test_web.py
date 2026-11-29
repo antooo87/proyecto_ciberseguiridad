@@ -27,7 +27,7 @@ def test_la_portada_se_carga_sin_errores():
     ("escudo", "vería la IA"), ("mejorar", "Mejorar mi pregunta"), ("chat", "sin darle tus datos"),
     ("verificar", "fiar de esta respuesta"), ("aduana", "esconde órdenes"), ("carpeta", "darle estos documentos"),
     ("revisar", "médico"), ("actividad", "ha hecho el Guardián"), ("resultados", "evaluación"),
-    ("estafa", "¿Es una estafa?"), ("aprende", "¿Lo detectas?"),
+    ("estafa", "¿Es una estafa?"), ("aprende", "¿Lo detectas?"), ("empresa", "Para empresas"),
 ])
 def test_cada_pagina_se_carga_sin_errores(pagina, titulo):
     web = abrir(pagina)
@@ -118,3 +118,14 @@ def test_guardian_app_arranca_la_web_y_el_servicio(monkeypatch, capsys):
     assert Path(carpeta) == WEB.parent
     salida = capsys.readouterr().out
     assert "Servicio para la extensión del navegador encendido" in salida and "Web abierta" in salida
+
+
+def test_verificar_con_tus_fuentes_en_la_web():
+    ejemplos = WEB.parent / "ejemplos"
+    web = abrir("verificar")
+    web.text_area[0].set_value((ejemplos / "respuesta_vacaciones.txt").read_text(encoding="utf-8"))
+    web.text_input[0].set_value(str(ejemplos / "fuentes"))
+    next(b for b in web.button if b.label == "Verificar").click().run()
+    assert not web.exception
+    textos = " ".join(m.value for m in web.markdown)
+    assert "convenio_oficinas.txt" in textos and "no sale de ninguno de tus documentos" in textos

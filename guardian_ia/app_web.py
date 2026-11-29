@@ -9,6 +9,7 @@ import glob
 import html
 import json
 import os
+import re
 import tempfile
 
 import streamlit as st
@@ -440,6 +441,46 @@ def pagina_actividad():
         if actividad.lineas_rotas:
             st.warning(f"{actividad.lineas_rotas} líneas del registro no se han podido leer (¿editadas a mano?).")
 
+# ---------------- Empresa ----------------
+def pagina_empresa():
+    from guardian.politica import EJEMPLO, ErrorPolitica, cargar, informe_responsable, ruta_politica
+    st.subheader("Para empresas: la política del Guardián")
+    st.caption("El responsable de seguridad decide qué datos se tapan, con qué chatbots se puede trabajar y qué pasa "
+               "con los textos con trampa. El Guardián lo aplica en la web, la extensión y el proxy. En la terminal: "
+               "python -m guardian politica ver | crear | informe")
+    ruta = ruta_politica()
+    try:
+        politica = cargar()
+    except ErrorPolitica as e:
+        st.error(f"La política está mal escrita y no se aplica: {e}")
+        politica = None
+    if politica:
+        st.success(politica.describir()[0])
+        for linea in politica.describir()[1:]:
+            st.markdown(f"- {linea}")
+    else:
+        st.info(f"No hay política de empresa ({ruta} no existe): se tapa todo y se puede usar cualquier chatbot.")
+        if st.button("Crear una política de ejemplo", type="primary"):
+            from guardian.politica import crear_ejemplo
+            try:
+                st.toast(f"Creada en {crear_ejemplo()}. Ábrela con el Bloc de notas para cambiarla.")
+                st.rerun()
+            except ErrorPolitica as e:
+                st.error(str(e))
+        with st.expander("Así es una política (politica.json)"):
+            st.json({k: v for k, v in EJEMPLO.items() if not k.startswith("_")})
+    st.markdown("#### Informe para el responsable de seguridad")
+    st.caption("Solo números: cuántos datos de cada tipo se taparon, cuántas trampas hubo y en qué chatbots no "
+               "permitidos se intentó pegar algo. Nunca datos personales, textos ni nombres de empleados.")
+    dias = st.select_slider("Días que cubre", options=[7, 30, 90, 365], value=30)
+    informe = informe_responsable(politica, dias=dias)
+    cuerpo = informe.split("\n", 1)[1]  # sin el título grande: ya está en la página
+    cuerpo = re.sub(r"## Política aplicada[^\n]*\n\n(?:- [^\n]*\n)+\n", "", cuerpo)  # ya se enseña arriba
+    with st.container(border=True):
+        st.markdown(cuerpo.replace("## ", "##### "))
+    st.download_button("Descargar el informe (.md)", informe, file_name="informe_guardian_ia.md",
+                       mime="text/markdown")
+
 # ---------------- 7. Resultados ----------------
 def pagina_resultados():
     st.subheader("Cómo de bien funciona: evaluación con textos etiquetados")
@@ -764,14 +805,15 @@ PAGINAS = {
     "aprende": st.Page(pagina_aprende, title="¿Lo detectas? (juego)", icon="🎓", url_path="aprende"),
     "actividad": st.Page(pagina_actividad, title="Actividad", icon="📈", url_path="actividad"),
     "resultados": st.Page(pagina_resultados, title="Resultados (evaluación)", icon="📊", url_path="resultados"),
+    "empresa": st.Page(pagina_empresa, title="Para empresas", icon="🏢", url_path="empresa"),
 }
 navegacion = st.navigation({
     "Guardián IA": [PAGINAS["inicio"]],
     "Antes de preguntar": [PAGINAS["escudo"], PAGINAS["mejorar"], PAGINAS["chat"]],
     "Lo que le das o te da la IA": [PAGINAS["aduana"], PAGINAS["carpeta"], PAGINAS["verificar"]],
     "Estafas": [PAGINAS["estafa"], PAGINAS["aprende"]],
-    "Tu PC": [PAGINAS["revisar"], PAGINAS["actividad"], PAGINAS["resultados"]],
-})
+    "Tu PC": [PAGINAS["revisar"], PAGINAS["actividad"], PAGINAS["empresa"], PAGINAS["resultados"]],
+}, expanded=True)  # todas las páginas a la vista: sin el botón «View 3 more» (en inglés) de Streamlit
 if (destino := st.session_state.pop("ir_a", None)) in PAGINAS:  # para ir a una página desde código (y en los tests)
     st.switch_page(PAGINAS[destino])
 navegacion.run()

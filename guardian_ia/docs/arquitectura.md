@@ -188,7 +188,7 @@ docs/              esta documentación
 | Word, PowerPoint y Excel | La biblioteca estándar (`zipfile`) y `defusedxml` | Son zips con XML; `defusedxml` lee el XML sin DTD ni entidades (sin bombas XML) |
 | Web | Streamlit | Interfaz en el navegador con poco código |
 | Extensión del navegador | JavaScript sin librerías, Manifest V3 (Chrome, Edge, Brave) | Nada que descargar de terceros dentro de la extensión; los permisos justos (sin acceso a todas las webs) |
-| Calidad | pytest (372 pruebas), ruff, pruebas de la extensión en un Chromium de verdad (Playwright) y GitHub Actions en Windows y Linux, con el instalador incluido | Cada cambio se comprueba solo |
+| Calidad | pytest (374 pruebas), ruff, pruebas de la extensión en un Chromium de verdad (Playwright) y GitHub Actions en Windows y Linux, con el instalador incluido | Cada cambio se comprueba solo |
 
 ## Hardware
 

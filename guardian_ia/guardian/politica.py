@@ -159,7 +159,8 @@ def informe_responsable(politica: Optional[Politica], carpeta: Optional[str] = N
     lineas = [f"# Informe para el responsable de seguridad ({desde.isoformat()} a {hoy.isoformat()})", "",
               "Solo números: este informe no lleva datos personales, textos ni nombres de empleados.", ""]
     if politica:
-        lineas += ["## Política aplicada", ""] + [f"- {x}" for x in politica.describir()] + [""]
+        lineas += [f"## Política aplicada ({politica.empresa or politica.ruta})", ""]
+        lineas += [f"- {x}" for x in politica.describir()[1:]] + [""]
     lineas += ["## Lo que ha hecho el Guardián", "",
                f"- Usos registrados: {actividad.sucesos}",
                f"- Datos tapados antes de llegar a la IA: {actividad.datos_tapados}"
