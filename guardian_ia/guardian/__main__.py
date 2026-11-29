@@ -10,7 +10,7 @@ Uso (desde la carpeta del proyecto, con el entorno virtual activado):
     python -m guardian mejorar "pregunta"     te propone dos versiones mejores de tu pregunta para un chatbot
     python -m guardian estafa "mensaje"       ¿es una estafa este SMS, correo o WhatsApp? Y qué hacer
     python -m guardian aprende                juego: ¿lo detectas? Aprende a ver las estafas antes de picar
-    python -m guardian aduana documento.pdf   revisa un documento (texto, Word, PowerPoint, Excel o PDF) en busca de
+    python -m guardian aduana documento.pdf   revisa un documento (texto, Word, PowerPoint, Excel, PDF o imagen) en busca de
                                               prompt injection
     python -m guardian verificar "respuesta"  revisa una respuesta de cualquier IA (ChatGPT, Gemini...)
     python -m guardian revisar                revisa la IA instalada en tu PC (añade --demo para un PC de prueba)
@@ -270,7 +270,7 @@ def cmd_aprende(args):
 
 
 def _leer(ruta):
-    """Lee texto, Word, PowerPoint, Excel o PDF. Devuelve None (y lo explica) si no se puede."""
+    """Lee texto, Word, PowerPoint, Excel, PDF o una imagen (con OCR). Devuelve None (y lo explica) si no se puede."""
     from .aduana import ErrorLectura, leer
     try:
         return leer(ruta)
@@ -873,7 +873,7 @@ def main(argv=None):
     s.add_argument("--cuantos", type=int, default=6, help="cuántos mensajes (por defecto 6; 0 = todos)")
     s.set_defaults(func=cmd_aprende)
 
-    s = sub.add_parser("aduana", help="revisa un documento (texto, Word, PowerPoint, Excel o PDF) contra prompt injection")
+    s = sub.add_parser("aduana", help="revisa un documento (texto, Word, PowerPoint, Excel, PDF o imagen) contra prompt injection")
     s.add_argument("archivo")
     s.add_argument("--ia", action="store_true", help="pedir también la opinión del juez IA")
     s.set_defaults(func=cmd_aduana)
