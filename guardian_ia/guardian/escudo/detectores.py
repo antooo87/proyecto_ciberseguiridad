@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from . import nombres
 from . import validadores as v
 
 
@@ -116,6 +117,12 @@ REGLAS = [
     Regla("IP", re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), v.ip_valida, prioridad=6),
     # Matrículas españolas desde 2000: 4 números y 3 consonantes (sin vocales, Ñ ni Q)
     Regla("MATRICULA", re.compile(r"\b\d{4}[ -]?[BCDFGHJKLMNPRSTVWXYZ]{3}\b"), prioridad=4),
+
+    # --- Nombres y direcciones sin IA (listas públicas de nombres y tipos de vía; ver nombres.py) ---
+    Regla("PERSONA", nombres.NOMBRE_COMPLETO, nombres._apellidos_validos, prioridad=3, grupo=1),
+    Regla("PERSONA", nombres.TRATAMIENTO, prioridad=3, grupo=1),
+    Regla("PERSONA", nombres.ME_LLAMO, lambda v: v.split()[0] not in nombres.NO_APELLIDOS, prioridad=3, grupo=1),
+    Regla("DIRECCION", nombres.DIRECCION, prioridad=3, grupo=1),
 ]
 
 

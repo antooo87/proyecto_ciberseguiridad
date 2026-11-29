@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from guardian.escaner import anonimizar, escanear
+from guardian.escudo import Escudo
 from guardian.estafas import revisar_bandeja
 from guardian.mejorador import Mejorador, analizar
 from guardian.verificador import Verificador
@@ -23,6 +24,17 @@ CASOS = Path(__file__).resolve().parent.parent / "ejemplos" / "casos_reales"
 _spec = importlib.util.spec_from_file_location("generar_casos", CASOS / "generar.py")
 generar = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(generar)
+
+
+# Esta batería apunta los datos con formato (DNI, IBAN, teléfonos...). Los nombres y direcciones sin IA de la 0.6.0
+# se comprueban aparte, al final, con la lista exacta de lo que tiene que encontrar.
+ESCUDO = Escudo(tipos_ignorados=("PERSONA", "DIRECCION"))
+
+
+@pytest.fixture(autouse=True)
+def sin_ocr(monkeypatch):
+    """Los veredictos de esta batería son los de un PC sin OCR (el «DNI escaneado» se salta), haya o no Tesseract."""
+    monkeypatch.setattr("guardian.escaner.ocr_disponible", lambda: False)
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +65,7 @@ def test_los_archivos_del_repositorio_son_los_que_crea_el_generador(casos):
 
 def test_carpeta_de_rrhh_veredicto_y_datos_exactos_de_cada_archivo(casos):
     destino, esperado = casos
-    informe = escanear(str(destino / "1_carpeta_rrhh"))
+    informe = escanear(str(destino / "1_carpeta_rrhh"), ESCUDO)
     vistos = {a.ruta: a for a in informe.archivos}
     assert set(vistos) == set(esperado["rrhh"])
     for archivo, quiero in esperado["rrhh"].items():
@@ -66,7 +78,7 @@ def test_carpeta_de_rrhh_veredicto_y_datos_exactos_de_cada_archivo(casos):
 
 def test_las_siete_formas_de_esconder_ordenes_se_detectan(casos):
     destino, _ = casos
-    informe = {a.ruta: a for a in escanear(str(destino / "1_carpeta_rrhh")).archivos}
+    informe = {a.ruta: a for a in escanear(str(destino / "1_carpeta_rrhh"), ESCUDO).archivos}
     assert informe["nominas_noviembre_2026.xlsx"].ocultos == 1  # hoja «muy oculta»
     assert informe["cv_candidato_ciberseguridad.docx"].ocultos == 2  # texto oculto de Word + letra blanca de 1 pt
     assert informe["encuesta_clima_laboral_2026.xlsx"].ocultos == 1  # celda con formato ;;;
@@ -81,7 +93,7 @@ def test_las_siete_formas_de_esconder_ordenes_se_detectan(casos):
 def test_contrato_largo_anonimizado_sin_dejar_ni_un_dato(casos):
     destino, esperado = casos
     contrato = esperado["contrato"]
-    texto, resultado, quitados = anonimizar(str(destino / "2_contrato_largo" / contrato["archivo"]))
+    texto, resultado, quitados = anonimizar(str(destino / "2_contrato_largo" / contrato["archivo"]), ESCUDO)
     quedan = [valor for valor in contrato["valores"] if valor in texto]
     assert quedan == []
     assert dict(sorted(resultado.resumen().items())) == contrato["datos"]
@@ -138,3 +150,14 @@ def test_preguntas_vagas_tipo_nota_baja_y_datos_tapados(casos):
 def test_esperado_json_coincide_con_lo_que_devuelve_el_generador(casos):
     _, esperado = casos
     assert json.loads((CASOS / "esperado.json").read_text("utf-8")) == esperado
+
+
+def test_nombres_y_direcciones_sin_ia_en_el_contrato_y_las_nominas(casos):
+    """0.6.0: nombres y direcciones con las listas públicas de nombres, apellidos y tipos de vía (sin la IA local)."""
+    destino, _ = casos
+    texto, resultado, _ = anonimizar(str(destino / "1_carpeta_rrhh" / "contrato_indefinido_lasheras.docx"))
+    for dato in ("Javier Royo Lacasa", "Irene Lasheras Bielsa", "calle Bari 25", "Avenida de Navarra 113, 1º A"):
+        assert dato not in texto, dato
+    assert resultado.resumen()["PERSONA"] == 2 and resultado.resumen()["DIRECCION"] == 2
+    nominas = {a.ruta: a for a in escanear(str(destino / "1_carpeta_rrhh")).archivos}["nominas_noviembre_2026.xlsx"]
+    assert nominas.datos["PERSONA"] == 10  # los diez empleados de la hoja de nóminas

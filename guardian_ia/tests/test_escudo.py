@@ -1,3 +1,5 @@
+import pytest
+
 from guardian.escudo import Boveda, Escudo
 from guardian.escudo.detector_ia import DetectorIA
 from tests.falsa_ia import IAFalsa
@@ -136,3 +138,23 @@ def test_contrasena_dentro_de_una_cadena_de_conexion():
     assert ("CONTRASENA", "Pg_rrhh_77x") in tipos and ("IP", "10.20.4.16") in tipos
     # la palabra «password» de los ejemplos de la documentación no es una contraseña
     assert "CONTRASENA" not in {h.tipo for h in Escudo().detectar("https://usuario:password@example.com")[0]}
+
+
+@pytest.mark.parametrize("texto,tapado", [
+    ("Hola, soy Ana García López y vivo en C/ Mayor 12, 3º B, 28013 Madrid.",
+     "Hola, soy [PERSONA_1] y vivo en [DIRECCION_1]."),
+    ("Lo firma D. Pedro Sánchez Ruiz.", "Lo firma D. [PERSONA_1]."),
+    ("Me llamo Lucía Fernández.", "Me llamo [PERSONA_1]."),
+    ("María del Carmen Ruiz vive en Avda. de la Constitución, 45, Sevilla.", "[PERSONA_1] vive en [DIRECCION_1], Sevilla."),
+    ("Laura Gómez y Javier Torres Navarro", "[PERSONA_1] y [PERSONA_2]"),
+])
+def test_nombres_y_direcciones_sin_ia(texto, tapado):
+    assert Escudo().proteger(texto).protegido == tapado
+
+
+@pytest.mark.parametrize("texto", ["La Rosa de los Vientos es un libro.", "Rosa Pastel es un color.",
+                                   "Mercedes Benz presenta su coche.", "San Juan de la Cruz escribió poesía.",
+                                   "Quedamos en la Plaza Mayor.", "Ana trajo pastel el Lunes.",
+                                   "La Universidad Carlos III de Madrid."])
+def test_nombres_sin_ia_no_tapan_lo_que_no_es_una_persona(texto):
+    assert Escudo().proteger(texto).protegido == texto
