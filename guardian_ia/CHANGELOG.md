@@ -22,6 +22,7 @@ El trabajo futuro de la memoria, hecho: nombres y direcciones sin IA, OCR local,
 ### Arreglado
 - Una imagen en la que el OCR no lee ningún texto (una foto sin letras o muy borrosa) ya no sale como LIMPIO: sale como NO SE PUEDE LEER, con el aviso de mirarla a mano antes de dársela a una IA.
 - La política de empresa solo se aplica a webs (http/https): la página de prueba de la propia extensión ya no puede salir como «chatbot no permitido».
+- Sin defusedxml instalado (un entorno antiguo), un DOCTYPE escondido después de los primeros 4 KB de un Word no se rechazaba: ahora se mira la parte entera. Salió al pasar las pruebas en el PC con el entorno de la entrega intermedia.
 
 ## [0.5.0] - 2026-11-24
 

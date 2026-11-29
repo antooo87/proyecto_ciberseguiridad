@@ -153,6 +153,8 @@ def _xml(z: zipfile.ZipFile, nombre: str) -> Optional[ElementTree.Element]:
     try:
         if _XMLSeguro is not None:
             return _XMLSeguro.fromstring(datos, forbid_dtd=True)
+        if b"<!DOCTYPE" in datos or b"<!ENTITY" in datos:  # sin defusedxml se mira la parte entera, no solo el principio
+            raise ValueError("DOCTYPE o ENTITY")
         return ElementTree.fromstring(datos)
     except ElementTree.ParseError as e:
         raise ErrorLectura(f"La parte {nombre} no es XML válido: {e}") from e
