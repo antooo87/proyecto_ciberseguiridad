@@ -761,6 +761,37 @@ def cmd_informe(args):
     return 0
 
 
+def cmd_politica(args):
+    from pathlib import Path
+
+    from .politica import ErrorPolitica, cargar, crear_ejemplo, informe_responsable, ruta_politica
+    try:
+        if args.accion == "crear":
+            ruta = crear_ejemplo(args.archivo)
+            print(f"{VERDE}✓{FIN} Política de ejemplo creada en {ruta}. Ábrela con el Bloc de notas y cámbiala; "
+                  "el Guardián la aplica la próxima vez que lo arranques.")
+            return 0
+        politica = cargar(args.archivo)
+    except ErrorPolitica as e:
+        print(f"{ROJO}✗ {e}{FIN}", file=sys.stderr)
+        return 1
+    if args.accion == "ver":
+        if not politica:
+            print(f"No hay política de empresa ({args.archivo or ruta_politica()} no existe): se tapa todo y se puede "
+                  "usar cualquier chatbot. Para crear una: python -m guardian politica crear")
+            return 0
+        for i, linea in enumerate(politica.describir()):
+            print(f"{NEGRITA}{linea}{FIN}" if i == 0 else f"  • {linea}")
+        return 0
+    texto = informe_responsable(politica, args.carpeta, args.dias)
+    if args.salida:
+        Path(args.salida).write_text(texto, encoding="utf-8")
+        print(f"{VERDE}✓{FIN} Informe guardado en {args.salida} (sin datos personales: solo números).")
+    else:
+        print(texto)
+    return 0
+
+
 def main(argv=None):
     # Si la salida va a un archivo o a una tubería en Windows (cp1252), los símbolos (●, 🛑...) no caben:
     # mejor un "?" que un error.
@@ -913,6 +944,17 @@ def main(argv=None):
     s.add_argument("--ultimos", type=int, default=10, help="cuántos sucesos recientes enseñar (0 = ninguno)")
     s.add_argument("--json", action="store_true", help="sacar el resumen en JSON")
     s.set_defaults(func=cmd_informe)
+
+    s = sub.add_parser("politica", help="para empresas: qué se tapa, qué chatbots se permiten y el informe sin "
+                                        "datos personales para el responsable de seguridad")
+    s.add_argument("accion", choices=["ver", "crear", "informe"], help="ver la política, crear una de ejemplo o "
+                                                                      "sacar el informe para el responsable")
+    s.add_argument("--archivo", default=None, help="archivo de la política (por defecto GUARDIAN_POLITICA o "
+                                                   "politica.json)")
+    s.add_argument("--dias", type=int, default=30, help="días que cubre el informe (por defecto 30)")
+    s.add_argument("--carpeta", default=None, help="carpeta del registro")
+    s.add_argument("--salida", default=None, help="guardar el informe en este archivo .md")
+    s.set_defaults(func=cmd_politica)
 
     s = sub.add_parser("evaluar", help="mide el Guardián con los textos de prueba")
     s.add_argument("--ia", action="store_true", help="incluir la detección con IA (necesita Ollama; tarda)")

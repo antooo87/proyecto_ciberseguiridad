@@ -155,6 +155,10 @@
     evento.preventDefault(); // hay que pararlo YA, antes de esperar al servicio
     evento.stopImmediatePropagation();
     const r = await pedir({ tipo: "proteger", texto, pegado: true }); // lo pegado se recuerda para ver ecos de trampas
+    if (r.ok && r.bloqueado) { // la política de la empresa no lo deja: no se pega nada
+      avisar(`No he pegado el texto. ${r.motivo}`, "peligro", 12);
+      return;
+    }
     if (r.ok) {
       insertar(el, r.protegido);
       if (!avisarAduana(r.aduana)) {
@@ -174,6 +178,10 @@
     evento.preventDefault();
     evento.stopImmediatePropagation();
     const r = await pedir({ tipo: "proteger", texto });
+    if (r.ok && r.bloqueado) { // la política de la empresa no lo deja: no se envía
+      avisar(`No lo he enviado. ${r.motivo}`, "peligro", 12);
+      return;
+    }
     if (r.ok) {
       if (G.normalizar(r.protegido) !== G.normalizar(texto)) {
         reemplazarTodo(el, r.protegido);

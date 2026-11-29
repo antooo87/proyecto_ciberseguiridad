@@ -43,6 +43,8 @@ from .aduana import Aduana
 from .escudo import Boveda, Escudo
 from .estafas import analizar as analizar_estafa
 from .mejorador import Mejorador
+from .politica import ErrorPolitica
+from .politica import cargar as cargar_politica
 from .registro import Registro
 from .terminal import resumen
 from .verificador import Verificador, neutralizar_imagenes
@@ -90,9 +92,24 @@ class ServicioGuardian:
         self.pegados: deque[str] = deque(maxlen=MAX_PEGADOS)  # lo último que has pegado, ya tapado
         self._cerrojo = threading.Lock()  # varias pestañas a la vez: la bóveda se toca de una en una
 
-    def proteger(self, texto: str, pegado: bool = False) -> dict:
+    def proteger(self, texto: str, pegado: bool = False, sitio: Optional[str] = None) -> dict:
         """pegado=True: lo has pegado (un correo, un documento...). Se recuerda, ya tapado, para ver luego si la
-        respuesta de la IA repite lo que pedía ese texto (el "eco" de una trampa)."""
+        respuesta de la IA repite lo que pedía ese texto (el "eco" de una trampa).
+        sitio: la web del chatbot (la pone la extensión, no la página), para aplicar la política de la empresa."""
+        try:
+            politica = cargar_politica()
+        except ErrorPolitica as e:
+            politica = None
+            aviso_politica = f"La política de la empresa está mal escrita y no se aplica: {e}"
+        else:
+            aviso_politica = ""
+        if politica and sitio and not politica.permite(sitio):
+            bloquear = politica.si_chatbot_no_permitido == "bloquear"
+            self.registro.apuntar("politica_chatbot", sitio=sitio, bloqueado=bloquear)
+            if bloquear:
+                return {"protegido": "", "datos": {}, "resumen": "", "avisos": [], "aduana": None,
+                        "bloqueado": True, "motivo": politica.motivo_bloqueo(sitio)}
+            aviso_politica = politica.motivo_bloqueo(sitio)
         informe_aduana, desinfectado = None, texto
         if len(texto) >= LARGO_DOCUMENTO:
             informe = self.aduana.analizar(texto)
@@ -101,6 +118,12 @@ class ServicioGuardian:
                     "nivel": informe.nivel, "puntuacion": informe.puntuacion,
                     "motivos": list(dict.fromkeys(h.explicacion for h in informe.hallazgos))[:6]}
                 desinfectado = Aduana.desinfectar(texto)
+                if politica and politica.bloquear_textos_con_trampa and informe.nivel == "ALTO":
+                    self.registro.apuntar("extension_proteger", datos_tapados={}, riesgo_documento="ALTO",
+                                          bloqueado=True)
+                    return {"protegido": "", "datos": {}, "resumen": "", "avisos": [], "aduana": informe_aduana,
+                            "bloqueado": True, "motivo": "Este texto trae órdenes escondidas para la IA y la política "
+                            "de tu empresa no deja pegarlo. Avisa al responsable de seguridad si lo necesitas."}
         with self._cerrojo:
             resultado = self.escudo.proteger(desinfectado, self.boveda)
             if pegado and len(texto) >= MIN_PEGADO:
@@ -109,7 +132,7 @@ class ServicioGuardian:
         self.registro.apuntar("extension_proteger", datos_tapados=datos,
                               riesgo_documento=informe_aduana["nivel"] if informe_aduana else None)
         return {"protegido": resultado.protegido, "datos": datos, "resumen": resumen(datos) if datos else "",
-                "avisos": resultado.avisos, "aduana": informe_aduana}
+                "avisos": resultado.avisos + ([aviso_politica] if aviso_politica else []), "aduana": informe_aduana}
 
     def restaurar(self, texto: str) -> dict:
         with self._cerrojo:
@@ -229,7 +252,12 @@ class _Manejador(BaseHTTPRequestHandler):
             return
         servicio = self.server.servicio
         if ruta == "/v1/guardian/proteger":
-            respuesta = servicio.proteger(texto, pegado=cuerpo.get("pegado") is True)
+            sitio = cuerpo.get("sitio") if isinstance(cuerpo.get("sitio"), str) else None
+            respuesta = servicio.proteger(texto, pegado=cuerpo.get("pegado") is True, sitio=sitio)
+            if respuesta.get("bloqueado"):
+                self._resumen = "bloqueado por la política de la empresa"
+                self._json(200, respuesta)
+                return
             partes = [f"tapados: {respuesta['resumen']}" if respuesta["datos"] else "nada que tapar"]
             if respuesta["aduana"]:
                 partes.append(f"texto pegado con riesgo {respuesta['aduana']['nivel']}")

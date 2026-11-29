@@ -127,7 +127,10 @@ chrome.runtime.onMessage.addListener((mensaje, remitente, responder) => {
       return llamar("/v1/guardian/actividad");
     },
     proteger: async () => {
-      const r = await llamar("/v1/guardian/proteger", { texto: String(mensaje.texto || ""), pegado: mensaje.pegado === true });
+      // La web del chatbot la pone la extensión (no la página), para aplicar la política de la empresa
+      let sitio = "";
+      try { sitio = new URL(remitente.tab?.url || remitente.url || "").hostname; } catch { sitio = ""; }
+      const r = await llamar("/v1/guardian/proteger", { texto: String(mensaje.texto || ""), pegado: mensaje.pegado === true, sitio });
       await contar(remitente.tab?.id, r.datos);
       return r;
     },
