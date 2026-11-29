@@ -233,6 +233,8 @@ La 0.6.0 añade reglas para nombres completos y direcciones con listas públicas
 
 El número honesto para comparar es el 21,6 %. Lo que sigue escapando sin IA: las tres contraseñas (la del wifi, un «pass:» y un PIN), una tarjeta escrita con puntos, una dirección gallega («Rúa do Vilar») y dos nombres que las listas no cubren (uno gallego y otro suelto, sin apellido). No los he arreglado a propósito: si los arreglo mirando la prueba, deja de ser ciega. Con la IA local (9B) la fuga sigue en el 0 %.
 
+En CoNLL-2002 (noticias reales escritas por otros), solo con reglas el recall de nombres pasa del 0 % al 10 % con una precisión del 100 % (`evaluacion/publicos_reglas.md`). Es poco porque las noticias nombran mucho por el apellido solo o con nombres extranjeros, justo lo que las listas no cubren; para eso sigue estando la IA local (94 %).
+
 ## 9. Velocidad
 
 | Pieza | Sin gráfica (servidor de pruebas) |
