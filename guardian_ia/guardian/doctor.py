@@ -125,8 +125,21 @@ def _ollama() -> list[Comprobacion]:
     return resultado
 
 
+def _ocr() -> Comprobacion:
+    from .aduana.ocr import COMO_INSTALAR, buscar_tesseract, idiomas
+    tesseract = buscar_tesseract()
+    if not tesseract:
+        return Comprobacion("OCR local (Tesseract)", AVISO, "no está instalado: sin él no se leen imágenes ni PDF "
+                            "escaneados (todo lo demás funciona)", COMO_INSTALAR)
+    lenguas = idiomas()
+    if "spa" not in lenguas:
+        return Comprobacion("OCR local (Tesseract)", AVISO, f"instalado en {tesseract}, pero sin español "
+                            f"(idiomas: {', '.join(lenguas) or 'ninguno'})", "Reinstálalo marcando el idioma «Spanish».")
+    return Comprobacion("OCR local (Tesseract)", OK, f"instalado en {tesseract} (idiomas: {', '.join(lenguas)})")
+
+
 def revisar(comprobar_ollama: bool = True) -> list[Comprobacion]:
-    comprobaciones = [_python(), _entorno(), _ruta_larga(), *_librerias()]
+    comprobaciones = [_python(), _entorno(), _ruta_larga(), *_librerias(), _ocr()]
     if comprobar_ollama:
         comprobaciones += _ollama()
     return comprobaciones

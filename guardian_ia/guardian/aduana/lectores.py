@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Optional, Union
 from xml.etree import ElementTree
 
+from .ocr import ErrorOCR, es_imagen, texto_casi_invisible, texto_de_imagen, texto_de_pdf_escaneado
+
 try:  # defusedxml lee el XML sin expandir entidades ni DTD (bombas XML, XXE); si no está instalado, se usa el
     from defusedxml import ElementTree as _XMLSeguro  # lector normal con la comprobación de DOCTYPE de _xml()
 except ImportError:  # pragma: no cover
@@ -105,6 +107,8 @@ def leer(origen: Union[str, Path, bytes], nombre: Optional[str] = None) -> Lectu
         return _leer_office_sin_nombre(datos) if not extension else leer_docx(datos)
     if extension == ".eml":
         return leer_eml(datos)
+    if es_imagen(datos, extension):
+        return leer_imagen(datos, extension)
     if extension in (".doc", ".xls", ".ppt", ".odt", ".ods", ".odp", ".rtf"):
         raise ErrorLectura(f"Formato {extension} no soportado todavía: guárdalo como .docx, .pptx, .xlsx, .pdf o "
                            "texto.")
@@ -901,6 +905,35 @@ def _motivo_pdf(c, pagina, fondos, capa_ocr) -> Optional[str]:
     return " y ".join(motivos) or None
 
 
+def leer_imagen(datos: bytes, extension: str = ".png") -> Lectura:
+    """Una imagen (foto, captura, escaneo): su texto se lee con el OCR local, si está instalado."""
+    try:
+        texto = texto_de_imagen(datos, extension or ".png")
+    except ErrorOCR as e:
+        raise ErrorLectura(f"Es una imagen. {e}") from e
+    visible = _limpiar_huecos(texto)
+    escondido = texto_casi_invisible(datos, visible)
+    ocultos = [TextoOculto(linea, "letra casi del color del fondo", "imagen") for linea in escondido]
+    todo = visible + ("\n" + "\n".join(escondido) if escondido else "")
+    return Lectura(todo, visible, "imagen (leída con OCR)", ocultos)
+
+
+def _jpegs(objetos) -> list[bytes]:
+    """Las fotos JPEG que lleva una página de PDF (dentro de figuras también)."""
+    from pdfminer.layout import LTFigure, LTImage
+    fotos = []
+    for o in objetos:
+        if isinstance(o, LTFigure):
+            fotos += _jpegs(o)
+        elif isinstance(o, LTImage):
+            if "DCT" in str(o.stream.get_filters()):  # DCTDecode = la imagen va en JPEG tal cual
+                try:
+                    fotos.append(o.stream.get_rawdata())
+                except Exception:  # imagen rota: se salta
+                    pass
+    return fotos
+
+
 def leer_pdf(datos: bytes) -> Lectura:
     try:
         from pdfminer.converter import PDFPageAggregator
@@ -930,7 +963,7 @@ def leer_pdf(datos: bytes) -> Lectura:
     gestor = PDFResourceManager()
     agregador = Agregador(gestor, laparams=LAParams())
     interprete = PDFPageInterpreter(gestor, agregador)
-    texto, visible, ocultos = [], [], []
+    texto, visible, ocultos, fotos, hay_imagenes = [], [], [], [], False
     try:
         documento = PDFDocument(PDFParser(io.BytesIO(datos)))
         paginas = []
@@ -949,6 +982,8 @@ def leer_pdf(datos: bytes) -> Lectura:
         maqueta = agregador.get_result()
         fondos = [o.bbox for o in maqueta if isinstance(o, LTRect) and o.fill and _es_oscuro(o.non_stroking_color)]
         fondos += [o.bbox for o in maqueta if isinstance(o, (LTImage, LTFigure))]
+        hay_imagenes = hay_imagenes or any(isinstance(o, (LTImage, LTFigure)) for o in maqueta)
+        fotos += _jpegs(maqueta)
         letras = [c for caja in maqueta if isinstance(caja, LTTextContainer)
                   for linea in caja for c in linea if isinstance(c, LTChar)]
         invisibles = sum(1 for c in letras if getattr(c, "modo", 0) in (3, 7))
@@ -986,6 +1021,12 @@ def leer_pdf(datos: bytes) -> Lectura:
             if isinstance(valor, str) and valor.strip():
                 meta.append(valor.strip())
     texto = "".join(texto)
+    if not texto.strip() and hay_imagenes:  # PDF escaneado: solo fotos de las páginas, sin texto
+        try:
+            leido = _limpiar_huecos(texto_de_pdf_escaneado(datos, fotos))
+        except ErrorOCR as e:
+            raise ErrorLectura(f"Es un PDF escaneado (solo imágenes). {e}") from e
+        return Lectura(leido, leido, "pdf escaneado (leído con OCR)", [], _indicadores_pdf(datos))
     if meta:
         texto += f"\n[Propiedades del documento] {' | '.join(meta)}\n"
         ocultos.append(TextoOculto(" | ".join(meta), "metadatos (propiedades del archivo)",

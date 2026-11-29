@@ -19,6 +19,8 @@ from typing import Optional, Union
 
 from .aduana import Aduana, ErrorLectura, leer
 from .aduana.lectores import EXTENSIONES_OFFICE, EXTENSIONES_TEXTO
+from .aduana.ocr import EXTENSIONES_IMAGEN
+from .aduana.ocr import disponible as ocr_disponible
 from .escudo import Escudo, ResultadoEscudo
 from .tipos import contar
 
@@ -135,8 +137,10 @@ def escanear(carpeta: str, escudo: Optional[Escudo] = None, aduana: Optional[Adu
         raise NotADirectoryError(f"{carpeta} no es una carpeta")
     escudo, aduana = escudo or Escudo(), aduana or Aduana()
     resultados, saltados = [], 0
+    # Las imágenes solo se miran si hay OCR local: si no, cada foto saldría como «no se puede leer»
+    extensiones = EXTENSIONES | (EXTENSIONES_IMAGEN if ocr_disponible() else set())
     for ruta in _archivos(raiz):
-        if ruta.suffix.lower() not in EXTENSIONES:
+        if ruta.suffix.lower() not in extensiones:
             saltados += 1
             continue
         if len(resultados) >= MAX_ARCHIVOS:

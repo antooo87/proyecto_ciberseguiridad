@@ -50,7 +50,7 @@ EJEMPLO_RESPUESTA = ("¡Claro! Para arreglar el error abre PowerShell como admin
 
 
 TIPOS_DOCUMENTO = ["txt", "md", "html", "htm", "csv", "json", "eml", "docx", "docm", "pptx", "pptm", "xlsx", "xlsm",
-                   "pdf"]
+                   "pdf", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp"]  # imágenes: con el OCR local
 
 
 def leer_subido(subido):
@@ -198,7 +198,7 @@ def pagina_chat():
 # ---------------- 3. Aduana ----------------
 def pagina_aduana():
     st.subheader("¿Este documento esconde órdenes para la IA?")
-    subido = st.file_uploader("Sube un documento: texto, HTML, Word, PowerPoint, Excel o PDF", type=TIPOS_DOCUMENTO)
+    subido = st.file_uploader("Sube un documento: texto, HTML, Word, PowerPoint, Excel, PDF o imagen (con OCR)", type=TIPOS_DOCUMENTO)
     documento = leer_subido(subido) if subido else st.text_area("...o pégalo aquí", EJEMPLO_DOC, height=140)
     st.caption("Prueba con los ejemplos de la carpeta `ejemplos/`: cv_con_trampa.docx, articulo_con_trampa.pdf, "
                "presentacion_con_trampa.pptx, presupuesto_con_trampa.xlsx e informe_limpio.docx (este no debe dar "

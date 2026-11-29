@@ -20,7 +20,8 @@ def test_escanear_ejemplos_da_un_veredicto_por_documento():
     assert any(a.ruta.startswith("casos_reales") for a in informe.archivos)
 
 
-def test_escanear_no_entra_en_carpetas_de_programas_y_avisa_de_lo_ilegible(tmp_path):
+def test_escanear_no_entra_en_carpetas_de_programas_y_avisa_de_lo_ilegible(tmp_path, monkeypatch):
+    monkeypatch.setattr("guardian.escaner.ocr_disponible", lambda: False)  # sin OCR, las imágenes se saltan
     (tmp_path / ".venv").mkdir()
     (tmp_path / ".venv" / "secreto.txt").write_text("DNI 12345678Z", encoding="utf-8")
     (tmp_path / "foto.png").write_bytes(b"\x89PNG")
